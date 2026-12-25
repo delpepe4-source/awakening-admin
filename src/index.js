@@ -238,6 +238,100 @@ const server = createServer(async (req, res) => {
     }));
   }
 
+  if (req.method === "POST" && url.pathname === "/course") {
+    if (!GEMINI_API_KEY) {
+      return sendError(res, 500, "Gemini API key is not configured.");
+    }
+
+    try {
+      let rawBody = "";
+
+      for await (const chunk of req) {
+        rawBody += chunk;
+
+        if (rawBody.length > 1000000) {
+          return sendError(res, 413, "Request too large.");
+        }
+      }
+
+      const body = JSON.parse(rawBody || "{}");
+
+      const skill = body.skill;
+      const level = Number(body.level) || 1;
+      const goal = body.goal || "Develop practical competence.";
+      const playerContext = body.playerContext ?? null;
+
+      if (typeof skill !== "string" || !skill.trim()) {
+        return sendError(res, 400, "A skill name is required.");
+      }
+
+      if (playerContext !== null &&
+        (typeof playerContext !== "object" || Array.isArray(playerContext))) {
+        return sendError(res, 400, "Invalid player context.");
+      }
+
+      const prompt = `
+You are the AI Learning Instructor of AWAKENING.
+
+Create a personalized learning course for this player.
+
+SKILL: ${skill}
+CURRENT SKILL LEVEL: ${level}
+PLAYER GOAL: ${goal}
+
+PLAYER LEARNING CONTEXT:
+${JSON.stringify(playerContext || {}, null, 2)}
+
+COURSE REQUIREMENTS:
+
+1. Create a meaningful course title.
+2. Explain what the player will learn.
+3. Create 4 to 6 progressive modules.
+4. Each module must contain:
+   - Module title
+   - Learning objectives
+   - Lesson topics
+   - Practical exercise
+   - Completion criteria
+5. Begin at an appropriate difficulty.
+6. Build toward increasingly advanced competence.
+7. Include practical real-world applications.
+8. Adapt the curriculum to the player's available knowledge.
+9. Identify prerequisite knowledge when necessary.
+
+IMPORTANT:
+- Do not assume the player already knows everything.
+- Do not create generic filler lessons.
+- Do not claim that the course has been saved.
+- Do not award EXP or change application records.
+- Make the course practical, progressive and personalized.
+
+Present the course in a clear, organized format.
+Speak as the AWAKENING System Administrator.
+`;
+
+      const course = await callGemini(prompt, playerContext);
+
+      res.writeHead(200, {
+        "Content-Type": "application/json"
+      });
+
+      return res.end(JSON.stringify({
+        system: "AWAKENING",
+        administrator: "ONLINE",
+        course
+      }));
+
+    } catch (error) {
+      console.error("Course generation failed:", error.message);
+
+      return sendError(
+        res,
+        502,
+        "The Administrator could not generate the course."
+      );
+    }
+  }
   if (req.method === "POST" && url.pathname === "/chat") {
     if (!GEMINI_API_KEY) {
       return sendError(
